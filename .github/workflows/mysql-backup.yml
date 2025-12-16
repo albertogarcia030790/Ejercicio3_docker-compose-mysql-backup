@@ -1,0 +1,57 @@
+name: MySQL Backup
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * *"   # diario a las 03:00 UTC
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: rootpass
+          MYSQL_DATABASE: appdb
+          MYSQL_USER: appuser
+          MYSQL_PASSWORD: apppass
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -uappuser -papppass"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - name: Wait for MySQL
+        run: |
+          for i in {1..10}; do
+            mysql -h 127.0.0.1 -uappuser -papppass appdb -e "SELECT 1" && exit 0
+            sleep 3
+          done
+          exit 1
+
+      - name: Create schema and data
+        run: |
+          mysql -h 127.0.0.1 -uappuser -papppass appdb <<EOF
+          CREATE TABLE users (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(50),
+            email VARCHAR(100)
+          );
+          INSERT INTO users (name, email) VALUES
+          ('CI User', 'ci@test.com');
+          EOF
+
+      - name: Run mysqldump
+        run: |
+          mysqldump -h 127.0.0.1 -uappuser -papppass appdb > appdb_backup.sql
+
+      - name: Upload backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysql-backup
+          path: appdb_backup.sql
